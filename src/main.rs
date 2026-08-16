@@ -20,7 +20,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    New,
+    New {
+        #[arg(short, long)]
+        path: Option<String>,
+    },
 
     Address,
 
@@ -62,12 +65,10 @@ async fn main() -> AppResult<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::New => {
-            println!("TODO: Create new wallet");
-        }
-        Commands::Address => {
-            println!("TODO: Show address");
-        }
+        Commands::New { path } => handle_new(path).await?,
+
+        Commands::Address => handle_address().await?,
+
         Commands::Balance => {
             println!("TODO: Check balance");
         }
@@ -88,7 +89,47 @@ async fn main() -> AppResult<()> {
     Ok(())
 }
 
-/// Handle `config` subcommands.
+async fn handle_new(path: Option<String>) -> AppResult<()> {
+    let save_path = if let Some(p) = path {
+        p
+    } else {
+        let config = config::load_config()?;
+        config.keypair_path
+    };
+
+    let expanded_path = config::expand_path(&save_path)?;
+    if expanded_path.exists() {
+        return Err(error::AppError::WalletError(
+            format!("Keypair file already exists at: {}. Use --path to specify a different location.", save_path)
+        ));
+    }
+
+    let mut wallet = Wallet::new();
+    wallet.save_to_path(&save_path)?;
+
+    let pubkey = wallet.public_key_string();
+    let path_display = wallet.path().display();
+
+    println!("✓ Wallet created successfully");
+    println!("");
+    println!("Public Address: {}", pubkey);
+    println!("Keypair saved:  {}", path_display);
+    println!("");
+    println!("IMPORTANT: Keep your keypair file safe. Anyone with access to it can control this wallet.");
+    println!("Do NOT share it. Do NOT commit it to git.");
+
+    Ok(())
+}
+
+async fn handle_address() -> AppResult<()> {
+    let wallet = Wallet::load_default()?;
+    let pubkey = wallet.public_key_string();
+
+    println!("{}", pubkey);
+
+    Ok(())
+}
+
 async fn handle_config(cmd: Option<ConfigCommands>) -> AppResult<()> {
     match cmd {
         None | Some(ConfigCommands::Show) => {
