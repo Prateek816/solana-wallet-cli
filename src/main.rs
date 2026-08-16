@@ -1,52 +1,114 @@
-mod error;
 mod config;
-use clap::{Parser, Subcommand};
+mod error;
+mod wallet; 
+mod rpc;   
+mod tx;      
 
-#[derive(Parser, Debug)]
-#[command(name = "solana")]
-#[command(version, about = "Solana Wallet CLI")]
-struct Args {
+use clap::{Parser, Subcommand};
+use error::AppResult;
+
+#[derive(Parser)]
+#[command(
+    name = "solana-wallet-cli",
+    about = "A simple CLI wallet for learning Solana (Devnet only)",
+    version = "0.1.0"
+)]
+struct Cli {
     #[command(subcommand)]
     command: Commands,
 }
 
-#[derive(Subcommand, Debug)]
+#[derive(Subcommand)]
 enum Commands {
-    New ,
-    Address ,
-    Balance ,
-    Airdrop ,
-    Send ,
-    Config ,
-    Tx , 
+    New,
+
+    Address,
+
+    Balance,
+
+    Airdrop {
+        /// Amount of SOL to request (default: 1)
+        #[arg(default_value = "1")]
+        amount: f64,
+    },
+
+    Send {
+        recipient: String,
+
+        amount: f64,
+    },
+
+    Tx {
+        signature: String,
+    },
+
+    Config {
+        #[command(subcommand)]
+        config_cmd: Option<ConfigCommands>,
+    },
 }
 
-fn main() {
-    let args = Args::parse();
+#[derive(Subcommand)]
+enum ConfigCommands {
+    Show,
 
-    match args.command {
-        Commands::Init => {
-            println!("Initializing repository...");
-            commands::init::execute();
-        }
+    SetRpc { url: String },
 
-        Commands::Add { files } => {
-            println!("Adding: {files:?}");
-        }
+    SetKeypair { path: String },
+}
 
-        Commands::Commit { message } => {
-            println!("Creating commit: {message}");
-        }
+#[tokio::main]
+async fn main() -> AppResult<()> {
+    let cli = Cli::parse();
 
-        Commands::Log => {
-            println!("Showing commit history...");
+    match cli.command {
+        Commands::New => {
+            println!("TODO: Create new wallet");
         }
-
-        Commands::Status => {
-            println!("Showing repository status...");
+        Commands::Address => {
+            println!("TODO: Show address");
         }
-        Commands::Pull =>{
-            println!("Pulling repository")
+        Commands::Balance => {
+            println!("TODO: Check balance");
+        }
+        Commands::Airdrop { amount } => {
+            println!("TODO: Request airdrop of {} SOL", amount);
+        }
+        Commands::Send { recipient, amount } => {
+            println!("TODO: Send {} SOL to {}", amount, recipient);
+        }
+        Commands::Tx { signature } => {
+            println!("TODO: Inspect tx {}", signature);
+        }
+        Commands::Config { config_cmd } => {
+            handle_config(config_cmd).await?;
         }
     }
+
+    Ok(())
+}
+
+/// Handle `config` subcommands.
+async fn handle_config(cmd: Option<ConfigCommands>) -> AppResult<()> {
+    match cmd {
+        None | Some(ConfigCommands::Show) => {
+            let cfg = config::load_config()?;
+            println!("RPC URL:     {}", cfg.rpc_url);
+            println!("Keypair:     {}", cfg.keypair_path);
+            println!("Config file: {}", config::config_file_path()?.display());
+        }
+        Some(ConfigCommands::SetRpc { url }) => {
+            let mut cfg = config::load_config()?;
+            cfg.rpc_url = url.clone();
+            config::save_config(&cfg)?;
+            println!("✓ RPC endpoint set to: {}", url);
+        }
+        Some(ConfigCommands::SetKeypair { path }) => {
+            let mut cfg = config::load_config()?;
+            cfg.keypair_path = path.clone();
+            config::save_config(&cfg)?;
+            println!("✓ Keypair path set to: {}", path);
+        }
+    }
+    Ok(())
 }
