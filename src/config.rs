@@ -30,7 +30,11 @@ pub fn config_dir()->AppResult<PathBuf>{
     Ok(dir)
 }
 
-pub fn config_file_paht()->AppResult<Config>{
+pub fn config_file_path() -> AppResult<PathBuf> {
+    Ok(config_dir()?.join("config.json"))
+}
+
+pub fn load_config()->AppResult<Config>{
     let path = config_file_path()?;
 
     if path.exists() {
