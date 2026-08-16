@@ -27,12 +27,20 @@ enum Commands {
 
     Address,
 
-    Balance,
+    Balance {
+        #[arg(short, long)]
+        pubkey: Option<String>,
+    },
 
     Airdrop {
-        /// Amount of SOL to request (default: 1)
         #[arg(default_value = "1")]
         amount: f64,
+
+        #[arg(short, long)]
+        pubkey: Option<String>,
+
+        #[arg(short, long, default_value = "30")]
+        wait: u64,
     },
 
     Send {
@@ -69,12 +77,8 @@ async fn main() -> AppResult<()> {
 
         Commands::Address => handle_address().await?,
 
-        Commands::Balance => {
-            println!("TODO: Check balance");
-        }
-        Commands::Airdrop { amount } => {
-            println!("TODO: Request airdrop of {} SOL", amount);
-        }
+        Commands::Balance { pubkey } => handle_balance(pubkey).await?,
+        Commands::Airdrop { amount, pubkey, wait } => handle_airdrop(amount, pubkey, wait).await?,
         Commands::Send { recipient, amount } => {
             println!("TODO: Send {} SOL to {}", amount, recipient);
         }
@@ -130,6 +134,92 @@ async fn handle_address() -> AppResult<()> {
     Ok(())
 }
 
+async fn handle_airdrop(
+    amount: f64,
+    pubkey_opt: Option<String>,
+    max_wait: u64,
+) -> AppResult<()> {
+    // Validate amount
+    if amount <= 0.0 {
+        return Err(error::AppError::InvalidInput(
+            "Amount must be greater than 0".to_string(),
+        ));
+    }
+
+    if amount > 100.0 {
+        return Err(error::AppError::InvalidInput(
+            "Amount too large (devnet limit is ~100 SOL per airdrop)".to_string(),
+        ));
+    }
+
+    // Determine which public key to airdrop to
+    let pubkey_str = if let Some(pk) = pubkey_opt {
+        pk
+    } else {
+        // Load default wallet and use its public key
+        let wallet = Wallet::load_default()?;
+        wallet.public_key_string()
+    };
+
+    // Load config to get RPC endpoint
+    let config = config::load_config()?;
+
+    // Create RPC client
+    let client = rpc::SolanaClient::new(&config.rpc_url)?;
+
+    // Check if RPC is online
+    if !client.is_online() {
+        return Err(error::AppError::RpcError(format!(
+            "Cannot reach RPC endpoint: {}",
+            config.rpc_url
+        )));
+    }
+
+    // Convert amount to lamports
+    let lamports = rpc::sol_to_lamports(amount);
+
+    println!("Requesting {} SOL for {}", amount, pubkey_str);
+    println!("RPC endpoint: {}", client.endpoint());
+    println!("");
+
+    // Request airdrop
+    println!("⏳ Submitting airdrop request...");
+    let signature = match client.request_airdrop(&pubkey_str, lamports) {
+        Ok(sig) => {
+            println!("✓ Airdrop submitted");
+            println!("  Signature: {}", sig);
+            sig
+        }
+        Err(e) => {
+            return Err(e);
+        }
+    };
+
+    println!("");
+    println!("⏳ Waiting for confirmation (this may take 10-30 seconds)...");
+
+    // Wait for confirmation
+    match client.wait_for_airdrop(&signature, max_wait) {
+        Ok(true) => {
+            println!("✓ Airdrop confirmed!");
+            println!("");
+
+            // Show the new balance
+            let new_balance = client.get_balance_sol(&pubkey_str)?;
+            println!("New balance: {:.9} SOL", new_balance);
+
+            Ok(())
+        }
+        Ok(false) => {
+            // Timeout, but might still confirm later
+            Err(error::AppError::RpcError(
+                "Airdrop confirmation timed out. Transaction may still confirm.".to_string(),
+            ))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 async fn handle_config(cmd: Option<ConfigCommands>) -> AppResult<()> {
     match cmd {
         None | Some(ConfigCommands::Show) => {
@@ -151,5 +241,38 @@ async fn handle_config(cmd: Option<ConfigCommands>) -> AppResult<()> {
             println!("✓ Keypair path set to: {}", path);
         }
     }
+    Ok(())
+}
+async fn handle_balance(pubkey_opt: Option<String>) -> AppResult<()> {
+    // Determine which public key to check
+    let pubkey_str = if let Some(pk) = pubkey_opt {
+        pk
+    } else {
+        // Load default wallet and use its public key
+        let wallet = Wallet::load_default()?;
+        wallet.public_key_string()
+    };
+
+    // Load config to get RPC endpoint
+    let config = config::load_config()?;
+
+    // Create RPC client
+    let client = rpc::SolanaClient::new(&config.rpc_url)?;
+
+    // Check if RPC is online
+    if !client.is_online() {
+        return Err(error::AppError::RpcError(format!(
+            "Cannot reach RPC endpoint: {}",
+            config.rpc_url
+        )));
+    }
+
+    // Query balance
+    let balance_sol = client.get_balance_sol(&pubkey_str)?;
+
+    println!("Address: {}", pubkey_str);
+    println!("Balance: {:.9} SOL", balance_sol);
+    println!("RPC:     {}", client.endpoint());
+
     Ok(())
 }
